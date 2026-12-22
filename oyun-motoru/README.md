@@ -104,7 +104,7 @@ npm test        motor, bloklar, örnek oyunlar, belge ve dışa aktarma (Node 20
 npm run e2e     gerçek tarayıcıda fare ve dokunuşla (Playwright ister, bağımlılık değildir)
 ```
 
-`npm test` altı örnek oyunu botlara oynatır: her biri gerçekten bitirilebiliyor mu diye bakar. `npm run e2e` altısını da indirip ayrı ayrı açar ve editörü binlerce rastgele işlemle zorlar.
+`npm test` altı örnek oyunu botlara oynatır: bitişi olan dördü gerçekten kazanılabiliyor mu, sonu olmayan ikisinde (Yıldız Avcısı, Balon Turu) puan toplanabiliyor mu diye bakar. `npm run e2e` altısını da indirip ayrı ayrı açar ve editörü binlerce rastgele işlemle zorlar.
 
 ## Lisans
 
