@@ -1,0 +1,12 @@
+{
+  "name": "oyun-tezgahi",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sürükle-bırak 2B oyun motoru. Derleme adımı ve bağımlılığı yok.",
+  "license": "MIT",
+  "type": "commonjs",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test tests/*.test.js"
+  }
+}
