@@ -178,6 +178,22 @@ const tests = {
     return k;
   },
 
+  async 'dolu: telefonda kayıt olmazsa söyler, dosyaya kaydettirir, düzelince susar'(b) {
+    const k = await editor(b, { phone: true }), { p } = k, loud = () => p.locator('.alarm').isVisible();
+    await k.blank('grass'); await p.waitForFunction(() => OM.files.state === 'saved'); assert.equal(await loud(), false);
+    await p.evaluate(() => { const real = IDBObjectStore.prototype.put; IDBObjectStore.prototype.put = () => { throw new DOMException('dolu', 'QuotaExceededError'); }; window.__duzelt = () => { IDBObjectStore.prototype.put = real; }; OM.stage.add('cat'); });
+    await p.waitForFunction(() => OM.files.state === 'failed'); assert.equal(await loud(), true, 'uyarı düğmesi görünmüyor');
+    const note = p.locator('.toast', { hasText: 'kaydedilemedi' }); await note.waitFor();
+    const [d] = await Promise.all([p.waitForEvent('download'), note.locator('button', { hasText: 'Dosyaya kaydet' }).tap()]);
+    assert.equal(d.suggestedFilename(), 'deneme.oyun.json');
+    await p.evaluate(() => { window.__duzelt(); OM.stage.add('coin'); });
+    await p.waitForFunction(() => OM.files.state === 'saved'); assert.equal(await loud(), false);
+    // depo bağlantısı bir kez koparsa yeniden açılır, kimse fark etmez
+    await p.evaluate(() => { const real = IDBDatabase.prototype.transaction; IDBDatabase.prototype.transaction = function () { IDBDatabase.prototype.transaction = real; throw new DOMException('kapandı', 'InvalidStateError'); }; OM.stage.add('coin'); });
+    await k.wait(100); await p.waitForFunction(() => OM.files.state === 'saved'); assert.equal(await loud(), false);
+    await p.reload(); await k.ready(); assert.equal((await k.names()).length, 4, 'bağlantı kopunca son değişiklik kaydolmadı');
+    return k;
+  },
   async 'telefon: parmakla sürükle, taşı, kural kur, oyna'(b) {
     const k = await editor(b, { phone: true }), { p } = k;
     await k.blank();

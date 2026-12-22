@@ -93,13 +93,18 @@ OM.editor('files', function (OM) {
     })().catch((e) => { checked.delete(id); throw e; }));
     return checked.get(id);
   };
-  const sync = async (rec, row, only, tries) => {
+  /** bad: tarayıcı saklayamadıysa nedeni ('ram' ya da 'failed'); o zaman tek kopya buluttakidir. */
+  const sync = async (rec, row, bad, tries) => {
     const c = await cloud;
-    if (!c) { if (!dirty && only) setState('ram'); return; }
+    if (!c) { if (!dirty && bad) setState(bad); return; }
     try { await guard(c, rec.id); await c.put(rec, row); if (!dirty && doc.p.id === rec.id) setState('cloud'); } catch (e) {
-      if (!dirty && only) setState('failed');
-      if (e.code !== 'too_big') { if (tries < 5) { clearTimeout(cloudTimer); cloudTimer = setTimeout(() => sync(rec, row, only, tries + 1), 4000 * (tries + 1)); } } else if (!warned) { warned = true; toast('Resim ve sesler yüzünden oyun, başka cihazlardan açılacak kadar küçük değil. Bu tarayıcıda kayıtlı; yedek için “Projeyi dosyaya kaydet”i kullan.', { time: 9000 }); }
+      if (!dirty && bad) setState('failed');
+      if (e.code !== 'too_big') { if (tries < 5) { clearTimeout(cloudTimer); cloudTimer = setTimeout(() => sync(rec, row, bad, tries + 1), 4000 * (tries + 1)); } } else if (!warned) { warned = true; toast('Resim ve sesler yüzünden oyun, başka cihazlardan açılacak kadar küçük değil. Bu tarayıcıda kayıtlı; yedek için “Projeyi dosyaya kaydet”i kullan.', { time: 9000 }); }
     }
+  };
+  /** Bağlantı kopmuş olabilir (site verileri temizlendi, tarayıcı depoyu kapattı): bir kez yeniden açıp dener. */
+  const keep = async (rec, row) => {
+    try { await store.put(rec, row); } catch (e) { if (store.kind !== 'idb') throw e; store = await idb(); await store.put(rec, row); }
   };
   const save = async () => {
     clearTimeout(timer);
@@ -107,10 +112,10 @@ OM.editor('files', function (OM) {
     dirty = false; setState('saving');
     const p = doc.p, row = info(p), rec = { id: p.id, time: row.time, project: JSON.parse(JSON.stringify(p)) };
     await ready;
-    try { await store.put(rec, row); } catch (e) { console.warn('Kayıt:', e); setState('failed'); return; }
-    const only = store.kind === 'ram';                  // tarayıcı saklamıyorsa tek yer buluttur; sonucu belli olana dek "kaydedildi" deme
-    if (!dirty) setState(!only ? 'saved' : inClaude ? 'saving' : 'ram');
-    clearTimeout(cloudTimer); cloudTimer = setTimeout(() => sync(rec, row, only, 0), 2500);
+    let bad = '';
+    try { await keep(rec, row); if (store.kind === 'ram') bad = 'ram'; } catch (e) { console.warn('Kayıt:', e); bad = 'failed'; }
+    if (!dirty) setState(!bad ? 'saved' : inClaude ? 'saving' : bad);   // bulutun sonucu belli olana dek "kaydedildi" deme
+    clearTimeout(cloudTimer); cloudTimer = setTimeout(() => sync(rec, row, bad, 0), 2500);
   };
   const touch = () => { dirty = true; if (state !== 'saving') setState('saving'); clearTimeout(timer); timer = setTimeout(() => { saving = save(); }, 700); };
   let quiet = false;                                    // yeni açılan proje değişmiş sayılmaz
@@ -293,7 +298,7 @@ ${engine}
     });
   };
 
-  if (typeof window !== 'undefined') { window.addEventListener('pagehide', () => { if (dirty) save(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) save(); }); }
+  if (typeof window !== 'undefined') { window.addEventListener('beforeunload', (e) => { if ((state === 'failed' || state === 'ram') && doc.canUndo) e.preventDefault(); }); window.addEventListener('pagehide', () => { if (dirty) save(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) save(); }); }
 
   return {
     use, list, load, catchUp, drop, start, save, get state() { return state; }, get inClaude() { return inClaude; }, onstate: (f) => { heard.push(f); f(state); }, get pending() { return saving; },

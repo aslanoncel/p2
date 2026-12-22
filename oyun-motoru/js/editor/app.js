@@ -21,8 +21,16 @@ OM.editor('app', function (OM) {
     const sync = lazy(() => { if (document.activeElement !== name) name.value = doc.p.name; undo.disabled = !doc.canUndo; redo.disabled = !doc.canRedo; document.title = `${doc.p.name} · Oyun Tezgâhı`; });
     doc.on('change open', sync); sync();
     const SAY = { saving: ['Kaydediliyor…', ''], saved: ['Kaydedildi', 'Oyunun bu tarayıcıda kayıtlı. Sayfayı kapatıp açınca kaldığın yerden sürer.'], cloud: ['Kaydedildi', 'Oyunun hesabındaki özel alanda da kayıtlı; başka cihazdan açınca görürsün.'], ram: ['Kaydedilemiyor', 'Tarayıcı kayda izin vermiyor. Menüden “Projeyi dosyaya kaydet”i kullan.'], failed: ['Kaydedilemedi', 'Depolama dolu olabilir. Menüden “Projeyi dosyaya kaydet”i kullan.'] };
-    files.onstate((s) => { state.textContent = SAY[s][0]; state.title = SAY[s][1]; state.dataset.s = s; });
-    return h('header', { class: 'top' }, brand, name, state, h('span', { class: 'grow' }), undo, redo,
+    /* Kayıt olmuyorsa bu her ekran boyunda görünmeli: yazı dar ekrana sığmaz, ünlem sığar. */
+    const LOSS = { ram: 'Tarayıcın kayda izin vermiyor. Sayfayı kapatırsan oyunun silinir.', failed: 'Oyun kaydedilemedi, tarayıcının deposu dolu olabilir. Sayfayı kapatırsan son değişikliklerin gider.' };
+    const tell = () => toast(LOSS[files.state] || SAY[files.state][1], { kind: 'warn', time: 15000, action: 'Dosyaya kaydet', fn: files.exportProject });
+    const alarm = h('button', { type: 'button', class: 'alarm', 'aria-label': 'Oyun kaydedilemiyor', title: 'Oyun kaydedilemiyor', onclick: tell }, '!');
+    let told = false;
+    files.onstate((s) => {
+      state.textContent = SAY[s][0]; state.title = SAY[s][1]; state.dataset.s = s;
+      if (LOSS[s]) { if (!told) { told = true; tell(); } } else if (s !== 'saving') told = false;
+    });
+    return h('header', { class: 'top' }, brand, name, state, alarm, h('span', { class: 'grow' }), undo, redo,
       h('button', { type: 'button', class: 'btn export', title: 'Oyunu tek HTML dosyası olarak indir', onclick: files.exportGame }, icon('download'), h('span', null, 'Oyunu indir')),
       h('button', { type: 'button', class: 'btn go', title: 'Oyna (Ctrl Enter)', onclick: () => (player ? stop() : play()) }, icon('play'), h('span', null, 'Oyna')),
       ...(files.inClaude ? ['claude-people', 'claude-comment', 'claude-share'].map((t) => h(t)) : []));
