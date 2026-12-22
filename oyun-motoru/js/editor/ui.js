@@ -308,10 +308,10 @@ OM.editor('ui', function (OM) {
     closePop();
     const el = h('dialog', { class: 'dlg ' + (o.class || ''), 'aria-label': o.title });
     const close = () => { if (el.open) el.close(); };
-    el.append(...[o.title && !o.bare ? h('header', null, h('h2', null, o.title), tool('close', 'Kapat', close)) : null, h('div', { class: 'body', tabIndex: -1, autofocus: true }, body), o.actions ? h('footer', null, o.actions) : null].filter(Boolean));
+    el.append(...[o.title && !o.bare ? h('header', null, h('h2', null, o.title), tool('close', 'Kapat', close)) : null, h('div', { class: 'body', tabIndex: -1 }, body), o.actions ? h('footer', null, o.actions) : null].filter(Boolean));
     el.addEventListener('close', () => { if (shelf && el.contains(shelf)) (document.querySelector('.mid') || document.body).append(shelf); el.remove(); if (o.onclose) o.onclose(); });
     el.addEventListener('pointerdown', (e) => { if (e.target === el && !o.stay) close(); });
-    document.body.append(el); el.showModal();
+    document.body.append(el); el.showModal(); el.querySelector('.body').focus({ preventScroll: true });   // odak ilk düğmeye değil içeriğe gelsin
     return { el, close };
   };
   /** Tek satırlık soru. Vazgeçilirse null döner. */

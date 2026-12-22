@@ -25,12 +25,23 @@ OM.editor('app', function (OM) {
     return h('header', { class: 'top' }, brand, name, state, h('span', { class: 'grow' }), undo, redo,
       h('button', { type: 'button', class: 'btn export', title: 'Oyunu tek HTML dosyası olarak indir', onclick: files.exportGame }, icon('download'), h('span', null, 'Oyunu indir')),
       h('button', { type: 'button', class: 'btn go', title: 'Oyna (Ctrl Enter)', onclick: () => (player ? stop() : play()) }, icon('play'), h('span', null, 'Oyna')),
-      files.inClaude ? h('claude-share') : null);
+      ...(files.inClaude ? ['claude-people', 'claude-comment', 'claude-share'].map((t) => h(t)) : []));
+  };
+
+  /* claude.ai'de Paylaş ve Yorum düğmelerini bu sayfa çizer: geniş ekranda çubukta, telefonda ana menüde. */
+  const shared = {};
+  const shareMenu = async (anchor) => {
+    const cui = await files.use('ui'); if (!cui) return;
+    for (const what of ['share', 'comment']) { const c = shared[what] = { state: null }; c.set = await cui[what]({ at: anchor, change: (s) => { c.state = s; } }); }
+  };
+  const shareItems = () => {
+    const list = matchMedia('(max-width: 759px)').matches ? ['share', 'comment'].filter((k) => shared[k] && shared[k].set && shared[k].state) : [];
+    return list.length ? [...list.map((k) => ({ icon: k === 'share' ? 'share' : 'talk', label: shared[k].state.label, disabled: !!shared[k].state.disabled, fn: () => shared[k].set.set({ open: !shared[k].state.open }) })), '-'] : [];
   };
   const mainMenu = (anchor) => ui.menu(anchor, [
     { icon: 'plus', label: 'Yeni oyun ya da örnek…', fn: () => startDialog() }, { icon: 'folder', label: 'Oyunlarım…', fn: () => startDialog('mine') }, { icon: 'upload', label: 'Dosyadan aç…', fn: () => files.openFile() }, '-',
     { icon: 'download', label: 'Oyunu indir (tek HTML dosyası)', fn: files.exportGame }, { icon: 'file', label: 'Projeyi dosyaya kaydet', fn: files.exportProject }, '-',
-    { icon: 'help', label: 'Nasıl yapılır, kısayollar', key: '?', fn: help }]);
+    ...shareItems(), { icon: 'help', label: 'Nasıl yapılır?', key: '?', fn: help }]);
 
   /* ================= orta bölüm ================= */
   const middle = () => {
@@ -116,10 +127,13 @@ OM.editor('app', function (OM) {
 
   /* ================= yardım ================= */
   const help = () => {
-    const keys = [['Ctrl Enter', 'Oyna, durdur'], ['Ctrl Z / Ctrl Y', 'Geri al, yinele'], ['Ctrl D', 'Çoğalt; art arda basınca aynı aralıkla dizer'], ['Ctrl C / X / V', 'Kopyala, kes, yapıştır'], ['Alt + sürükle', 'Kopyasını sürükle'], ['Ok tuşları', 'Bir piksel kaydır; Shift ile on'], ['Del', 'Sil'], ['Ctrl A', 'Hepsini seç'], ['PgUp / PgDn', 'Öne, arkaya; Shift ile en öne, en arkaya'], ['X / K', 'Yüzünü çevir, kilitle'], ['F / Shift F', 'Açılış ekranını, bütün sahneyi göster'], ['Tekerlek', 'Sahneyi kaydır; Ctrl ile yaklaş'], ['Boşluk + sürükle', 'Sahneyi kaydır'], ['Esc', 'Seçimi bırak, sürüklemeden vazgeç']];
+    const touch = matchMedia('(pointer: coarse)').matches;
+    const keys = touch
+      ? [['Dokun', 'Seç. Parçalar’da dokunduğun parça sahneye eklenir'], ['Tutup sürükle', 'Listelerdeki parçayı, davranışı ya da bloğu taşı'], ['Basılı tut', 'Sahnede menüyü açar'], ['Boşluğu sürükle', 'Sahneyi kaydır'], ['İki parmak', 'Yaklaş, uzaklaş, kaydır']]
+      : [['Ctrl Enter', 'Oyna, durdur'], ['Ctrl Z / Ctrl Y', 'Geri al, yinele'], ['Ctrl D', 'Çoğalt; art arda basınca aynı aralıkla dizer'], ['Ctrl C / X / V', 'Kopyala, kes, yapıştır'], ['Alt + sürükle', 'Kopyasını sürükle'], ['Ok tuşları', 'Bir piksel kaydır; Shift ile on'], ['Del', 'Sil'], ['Ctrl A', 'Hepsini seç'], ['PgUp / PgDn', 'Öne, arkaya; Shift ile en öne, en arkaya'], ['X / K', 'Yüzünü çevir, kilitle'], ['F / Shift F', 'Açılış ekranını, bütün sahneyi göster'], ['Tekerlek', 'Sahneyi kaydır; Ctrl ile yaklaş'], ['Boşluk + sürükle', 'Sahneyi kaydır'], ['Esc', 'Seçimi bırak, sürüklemeden vazgeç']];
     ui.dialog([
-      h('ol', { class: 'steps' }, [['Parçayı sürükle.', 'Soldaki Parçalar’dan zemin ve kahraman al, sahneye bırak. Dokunmak da olur.'], ['Davranış bırak.', '“Kovala”, “Toplanabilir” gibi davranışları nesnenin üstüne bırak; ayarları Özellikler’de.'], ['Yetmezse kural yaz.', 'Kurallar’da blokları dizerek “puan 10 olunca oyunu kazan” gibi cümleler kur.'], ['Oyna ve paylaş.', 'Oyna ile dene. “Oyunu indir” tek bir HTML dosyası verir: internetsiz, telefonda da açılır.']].map(([b, t]) => h('li', null, h('b', null, b), ' ', t))),
-      h('p', { class: 'hint' }, 'Aynı nesnenin bütün kopyaları davranışlarını, kurallarını ve fiziğini paylaşır; yeri, boyu, rengi ve yazısı kopyaya özeldir. Bir kopya farklı davransın istersen sağ tıkla, “Ayrı nesne yap”.'),
+      h('ol', { class: 'steps' }, [['Parçayı sürükle.', 'Parçalar’dan zemin ve kahraman al, sahneye bırak. Dokunmak da olur.'], ['Davranış bırak.', '“Kovala”, “Toplanabilir” gibi davranışları nesnenin üstüne bırak; ayarları Özellikler’de.'], ['Yetmezse kural yaz.', 'Kurallar’da blokları dizerek “puan 10 olunca oyunu kazan” gibi cümleler kur.'], ['Oyna ve paylaş.', 'Oyna ile dene. “Oyunu indir” tek bir HTML dosyası verir: internetsiz, telefonda da açılır.']].map(([b, t]) => h('li', null, h('b', null, b), ' ', t))),
+      h('p', { class: 'hint' }, 'Aynı nesnenin bütün kopyaları davranışlarını, kurallarını ve fiziğini paylaşır; yeri, boyu, rengi ve yazısı kopyaya özeldir. Bir kopya farklı davransın istersen ' + (touch ? 'basılı tut' : 'sağ tıkla') + ', “Ayrı nesne yap”.'),
       h('table', { class: 'keys' }, h('tbody', null, keys.map(([k, t]) => h('tr', null, h('th', null, k), h('td', null, t))))),
     ], { title: 'Nasıl yapılır', class: 'help', actions: [] });
   };
@@ -167,6 +181,7 @@ OM.editor('app', function (OM) {
     top = topbar();
     root.replaceChildren(top, panels.tabs.left, middle(), panels.tabs.right);
     const small = matchMedia('(max-width: 759px)'), tight = matchMedia('(max-width: 1099px)'), size = () => panels.tabs.setMode(small.matches ? 'small' : tight.matches ? 'tight' : 'wide');
+    shareMenu(top.querySelector('.brand')).catch((e) => console.warn(e));
     small.addEventListener('change', size); tight.addEventListener('change', size); size(); panels.tabs.layout();
     stage.mount(stageBox);
     mid.querySelector('.zslot').replaceWith(stage.zoomLabel);
@@ -176,7 +191,7 @@ OM.editor('app', function (OM) {
     files.acceptDrops(document.body);
     const rows = await files.list(1).catch(() => []);
     let opened = false;
-    if (rows.length) try { await files.load(rows[0]); opened = true; } catch (e) { console.warn(e); }
+    if (rows.length) try { await files.load(rows[0]); opened = true; files.catchUp().catch((e) => console.warn(e)); } catch (e) { console.warn(e); }
     if (!opened) { doc.open(OM.templates.list[0].make()); startDialog(); }
     root.classList.add('ready');
   };

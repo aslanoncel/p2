@@ -380,6 +380,16 @@ OM.editor('stage', function (OM) {
     if (t.hud) return [clamp(x - F.x, Math.min(w / 2, F.w / 2), Math.max(F.w - w / 2, F.w / 2)), clamp(y - F.y, Math.min(hh / 2, F.h / 2), Math.max(F.h - hh / 2, F.h / 2))];
     return [clamp(x, -w * 0.4, ww + w * 0.4), clamp(y, -hh * 2, wh + hh * 0.4)];
   };
+  /**
+   * Kalın ve sade bir zemin, tabanı boş ekrana boydan boya döşenir: { x, y, w }. Yer doluysa null.
+   * whole: ekranın tabanında hiç zemin olmasın; değilse yalnızca x'in altı boş olsun yeter.
+   */
+  const pave = (t, x, whole) => {
+    const F = frame(), s = doc.scene, { w: ww, h: wh } = s.world, col = Math.floor(clamp(x, 0, ww - 1) / F.w) * F.w, w = Math.min(F.w, ww - col);
+    if (t.role !== 'zemin' || s.gravity === 0 || t.kind !== 'sprite' || t.body.kind !== 'static' || t.body.oneWay || t.h < 50 || t.behaviors.length) return null;
+    if (s.items.some((i) => { const b = boxOf(i); return doc.typeOf(i).role === 'zemin' && b.b > wh - 12 && b.l < (whole ? col + w : x) && b.r > (whole ? col : x); })) return null;
+    return { x: col + w / 2, y: wh - t.h / 2, w };
+  };
   /** Dokunarak ekleme: parçaya mantıklı bir yer bulur. */
   const add = (ref) => {
     const t = typeOfRef(ref), F = frame(), s = doc.scene, { w: ww, h: wh } = s.world;
@@ -390,14 +400,18 @@ OM.editor('stage', function (OM) {
       const busy = (px, py) => s.items.some((i) => doc.typeOf(i).hud && Math.abs(i.x - px) < 30 && Math.abs(i.y - py) < 20);
       while (busy(...spot) && spot[1] < F.h - 40) spot[1] += 42;
       [x, y] = spot;
-    } else if (t.role === 'zemin' && s.gravity !== 0 && t.kind === 'sprite' && t.body.kind === 'static' && !t.body.oneWay && t.h >= 50 && t.behaviors.length === 0) {
-      const col = Math.floor(clamp(x, 0, ww - 1) / F.w), low = s.items.some((i) => { const b = boxOf(i); return doc.typeOf(i).role === 'zemin' && b.b > wh - 12 && b.l < x && b.r > x; });
-      if (!low) { const w = Math.min(F.w, ww - col * F.w); more = { w }; x = col * F.w + w / 2; y = wh - t.h / 2; }     // ilk dokunuş bütün ekrana zemin döşer
-    } else if (s.gravity !== 0 && t.role !== 'zemin' && (t.body.kind === 'dynamic' || ['gear', 'decor', 'danger'].includes((OM.art.defs[t.sprite] || {}).group))) {
-      if (t.role === 'oyuncu') x = clamp(F.x + 120, 0, ww);
-      const top = surface(x, y - 120) ?? surface(x, 0); if (top !== null) y = top - t.h / 2;
+    } else if (pave(t, x)) {
+      const q = pave(t, x); more = { w: q.w }; x = q.x; y = q.y;
+    } else {
+      const stands = s.gravity !== 0 && t.role !== 'zemin' && (t.body.kind === 'dynamic' || ['gear', 'decor', 'danger'].includes((OM.art.defs[t.sprite] || {}).group));
+      if (stands && t.role === 'oyuncu') x = clamp(F.x + 120, 0, ww);
+      const from = y, drop = () => { if (stands) { const top = surface(x, from - 120) ?? surface(x, 0); if (top !== null) y = top - t.h / 2; } };
+      // Dolu yere konmaz: yanındaki ilk boşluğa geçer, görünen alan biterse üst sıraya. Yalnızca süs olan parçaların önüne konabilir.
+      const busy = () => s.items.some((i) => { const q = doc.typeOf(i), b = boxOf(i); return !q.hud && (q.id === t.id || q.body.kind !== 'none') && Math.abs((b.l + b.r) / 2 - x) < (b.r - b.l + t.w) * 0.4 && Math.abs((b.t + b.b) / 2 - y) < (b.b - b.t + t.h) * 0.4; });
+      const step = t.role === 'zemin' ? t.w : Math.max(24, t.w + 6), lo = Math.max(toWorld(0, 0)[0], 0) + t.w / 2, hi = Math.min(toWorld(W, 0)[0], ww) - t.w / 2;
+      drop();
+      for (let n = 0; n < 60 && busy(); n++) { x += step; if (x > hi) { x = lo; if (!stands) y = y > t.h * 1.6 ? y - t.h - 6 : wh - t.h / 2; } drop(); }
     }
-    if (!t.hud && !more) while (s.items.some((i) => Math.abs(i.x - x) < 10 && Math.abs(i.y - y) < 10)) x += Math.max(24, Math.min(t.w + 6, 90));
     const it = doc.place(ref, x, y, more), type = doc.typeOf(it), b = boxOf(it), [l, tp] = toView(b.l, b.t), [r, bt] = toView(b.r, b.b);
     if (r < 20 || l > W - 20 || bt < 20 || tp > H - 20) { view.x = (b.l + b.r) / 2 - W / view.k / 2; view.y = clamp(view.y, b.b - H / view.k + 30 / view.k, b.t - 30 / view.k); keep(); }
     pulse(it); actions.audio().play('tik'); actions.advise(type); redraw();
@@ -414,8 +428,9 @@ OM.editor('stage', function (OM) {
     const F = frame(), w = t.w, hh = t.h;
     const [sx, sy] = snapBox({ l: x - w / 2, r: x + w / 2, t: y - hh / 2, b: y + hh / 2 }, rails(new Set(), !!t.hud), o.free);
     x += sx; y += sy;
-    const [ix, iy] = settle(t, x, y);
-    preview = { t, x: ix + (t.hud ? F.x : 0), y: iy + (t.hud ? F.y : 0), ix, iy };
+    const [ix, iy] = settle(t, x, y), q = !o.free && x > 0 && x < doc.scene.world.w && y > doc.scene.world.h - t.h * 1.15 ? pave(t, x, true) : null;
+    preview = q ? { t, x: q.x, y: q.y, ix: q.x, iy: q.y, more: { w: q.w } } : { t, x: ix + (t.hud ? F.x : 0), y: iy + (t.hud ? F.y : 0), ix, iy };
+    if (q) lines = [];
     edgePan.run(cx - r.left, cy - r.top, () => dragOver(t, cx, cy, o));
     redraw();
     return true;
@@ -423,8 +438,8 @@ OM.editor('stage', function (OM) {
   const dragOut = () => { preview = null; lines = []; edgePan.stop(); redraw(); };
   const dropPart = (ref) => {
     if (!preview) return null;
-    const { ix, iy } = preview; dragOut();
-    const it = doc.place(ref, ix, iy); pulse(it); actions.audio().unlock(); actions.audio().play('tik'); actions.advise(doc.typeOf(it));
+    const { ix, iy, more } = preview; dragOut();
+    const it = doc.place(ref, ix, iy, more); pulse(it); actions.audio().unlock(); actions.audio().play('tik'); actions.advise(doc.typeOf(it));
     return it;
   };
   /** Davranış sürüklenirken altındaki kopyayı parlatır. */
@@ -491,7 +506,7 @@ OM.editor('stage', function (OM) {
     const t = doc.typeOf(it), [x, y] = at(it), [w, hh] = sizeOf(it), [px, py] = toView(x, y), k = view.k, G = doc.scene.gravity * 1800 * (t.body.gravity ?? 1);
     for (const beh of t.behaviors) {
       if (beh.on === false) continue;
-      const p = OM.behaviors.resolve(beh, it), ring = (r) => twice(c, () => { c.beginPath(); c.arc(px, py, r * k, 0, TAU); c.stroke(); });
+      const p = OM.behaviors.resolve(beh, it), ring = (r) => twice(c, () => { c.beginPath(); c.arc(px, py, Math.max(0, r * k), 0, TAU); c.stroke(); });
       if (beh.id === 'oscillate') { const [ex, ey] = toView(x + p.dx, y + p.dy); c.save(); c.setLineDash([5, 5]); c.strokeStyle = SUN; c.lineWidth = 1.5; c.strokeRect(ex - (w * k) / 2, ey - (hh * k) / 2, w * k, hh * k); c.restore(); twice(c, () => { c.beginPath(); c.moveTo(px, py); c.lineTo(ex, ey); c.stroke(); }); dot(c, ex, ey, 7, SUN, '#1a2838'); }
       else if (beh.id === 'platformer' && G > 0 && p.jump > 0) {
         const J = Math.sqrt(2 * G * p.jump), up = J / G, down = Math.sqrt((2 * p.jump) / (G * 1.25)), dir = it.flip ? -1 : 1, foot = y + hh / 2;
@@ -525,7 +540,7 @@ OM.editor('stage', function (OM) {
     drawBack(c);
     for (const hud of [false, true]) for (const it of list) { const t = doc.typeOf(it); if (t && !!t.hud === hud) paint(c, it, t, ...at(it, F)); }
     if (!list.length && !preview) drawEmpty(c);
-    if (preview) paint(c, {}, preview.t, preview.x, preview.y, 0.82);
+    if (preview) paint(c, preview.more || {}, preview.t, preview.x, preview.y, 0.82);
     c.restore();
 
     if (opt.grid) { c.save(); c.beginPath(); c.rect(ox, oy, ww, wh); c.clip(); let n = 20; while (n * view.k < 9) n *= 2; c.strokeStyle = 'rgba(255,255,255,.28)'; c.lineWidth = 1; c.beginPath(); for (let x = Math.max(0, Math.floor(view.x / n) * n); x <= w && x < view.x + W / view.k; x += n) { const p = Math.round((x - view.x) * view.k) + 0.5; c.moveTo(p, oy); c.lineTo(p, oy + wh); } for (let y = Math.max(0, Math.floor(view.y / n) * n); y <= hh && y < view.y + H / view.k; y += n) { const p = Math.round((y - view.y) * view.k) + 0.5; c.moveTo(ox, p); c.lineTo(ox + ww, p); } c.stroke(); c.restore(); }

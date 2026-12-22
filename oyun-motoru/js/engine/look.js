@@ -107,15 +107,17 @@ OM.engine('look', function (OM) {
     }
   };
 
+  /** Boyu eninden uzunsa aşağıdan yukarı dolar. */
   const drawBar = (c, L, o) => {
-    const r = L.h / 2, t = clamp((o.value ?? L.max * 0.7) / (L.max || 1), 0, 1), m = Math.max(2, L.h * 0.16), base = L.color || '#22b06a';
+    const t = clamp((o.value ?? L.max * 0.7) / (L.max || 1), 0, 1), base = L.color || '#22b06a', thin = Math.min(L.w, L.h), r = thin / 2, m = Math.min(Math.max(2, thin * 0.16), thin / 3);
+    const x = -L.w / 2 + m, y = -L.h / 2 + m, w = L.w - m * 2, h = L.h - m * 2, tall = h > w, n = (tall ? h : w) * t;
     fill(c, OM.art.INK, () => rr(c, -L.w / 2, -L.h / 2, L.w, L.h, r));
-    fill(c, '#41536d', () => rr(c, -L.w / 2 + m, -L.h / 2 + m, L.w - m * 2, L.h - m * 2, r));
-    const w = (L.w - m * 2) * t;
-    if (w > 1) {
-      c.save(); c.beginPath(); rr(c, -L.w / 2 + m, -L.h / 2 + m, L.w - m * 2, L.h - m * 2, r); c.clip();
-      c.fillStyle = base; c.fillRect(-L.w / 2 + m, -L.h / 2 + m, w, L.h);
-      c.fillStyle = shade(base, 0.35); c.fillRect(-L.w / 2 + m, -L.h / 2 + m, w, (L.h - m * 2) * 0.36);
+    fill(c, '#41536d', () => rr(c, x, y, w, h, r));
+    if (n > 1) {
+      c.save(); c.beginPath(); rr(c, x, y, w, h, r); c.clip();
+      const band = (part) => (tall ? c.fillRect(x, y + h - n, w * part, n) : c.fillRect(x, y, n, h * part));
+      c.fillStyle = base; band(1);
+      c.fillStyle = shade(base, 0.35); band(0.36);
       c.restore();
     }
   };

@@ -15,13 +15,14 @@ OM.engine('art', function (OM) {
 
   /* ---------- yol yardımcıları: ctx üstünde şekil izler, boyamaz ---------- */
   const rr = (c, x, y, w, h, r) => {
-    r = Math.min(r, w / 2, h / 2);
+    r = Math.max(0, Math.min(r, w / 2, h / 2));         // tuval eksi yarıçapta hata fırlatır, çizim yarıda kalır
     c.moveTo(x + r, y);
     c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
     c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r);
     c.closePath();
   };
   const ell = (c, x, y, rx, ry = rx, a = 0) => {
+    rx = Math.max(0, rx); ry = Math.max(0, ry);
     c.moveTo(x + rx * Math.cos(a), y + rx * Math.sin(a));
     c.ellipse(x, y, rx, ry, a, 0, TAU);
     c.closePath();

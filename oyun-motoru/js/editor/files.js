@@ -62,7 +62,12 @@ OM.editor('files', function (OM) {
         return busy;
       },
       async all() { const s = await col.get(); return s.docs.map((d) => ({ id: d.id, name: String(d.data().name || 'Oyun'), time: Number(d.data().time) || 0, cloud: true })); },
-      async get(pid) { const d = await col.doc(pid).get(); return d.exists ? { id: pid, project: JSON.parse(d.data().json), time: Number(d.data().time) || 0 } : undefined; },
+      /** sure: yalnızca sunucunun yanıtı sayılır; önbellekteki "yok" ya da eski hal yanıltır. */
+      async get(pid, sure) {
+        const d = await col.doc(pid).get();
+        if (sure && d.metadata && d.metadata.fromCache) throw new Error('sunucudan yanıt gelmedi');
+        return d.exists ? { id: pid, project: JSON.parse(d.data().json), time: Number(d.data().time) || 0 } : undefined;
+      },
       del: (pid) => col.doc(pid).delete(),
     };
   })().catch(() => null);
@@ -72,7 +77,30 @@ OM.editor('files', function (OM) {
   let timer = 0, cloudTimer = 0, dirty = false, state = 'saved', saving = null, warned = false;
   const heard = [];
   const setState = (s) => { state = s; heard.forEach((f) => f(s)); };
-  const info = (p) => { let thumb = ''; try { thumb = refs.sceneThumb(p, p.start, 128).toDataURL('image/webp', 0.7); } catch { /* küçük resim olmasa da kayıt sürer */ } return { id: p.id, name: p.name, time: Date.now(), thumb }; };
+  const info = (p, time = Date.now()) => { let thumb = ''; try { thumb = refs.sceneThumb(p, p.start, 128).toDataURL('image/webp', 0.7); } catch { /* küçük resim olmasa da kayıt sürer */ } return { id: p.id, name: p.name, time, thumb }; };
+
+  /* Aynı oyun başka cihazda ilerlemiş olabilir. Buradan buluta ilk yazmadan önce bakılır; oradaki hal
+     açtığımızdan yeniyse ayrı bir oyun olarak saklanır, kimsenin emeği silinmez. */
+  const origin = new Map(), checked = new Map(), gone = new Set();
+  const newer = (far, id) => !!far && far.time > (origin.get(id) || 0) + 1500;
+  const guard = (c, id) => {
+    if (!checked.has(id)) checked.set(id, (async () => {
+      const far = await c.get(id, true);
+      if (!newer(far, id)) return;
+      const p = OM.project.normalize(far.project); p.id = OM.util.uid('p'); p.name += ' (öbür cihaz)';
+      await store.put({ id: p.id, time: far.time, project: p }, info(p, far.time));
+      toast(`Bu oyunu başka bir cihazda da değiştirmişsin. O hali “${p.name}” adıyla Oyunlarım’da duruyor.`, { time: 10000 });
+    })().catch((e) => { checked.delete(id); throw e; }));
+    return checked.get(id);
+  };
+  const sync = async (rec, row, only, tries) => {
+    const c = await cloud;
+    if (!c) { if (!dirty && only) setState('ram'); return; }
+    try { await guard(c, rec.id); await c.put(rec, row); if (!dirty && doc.p.id === rec.id) setState('cloud'); } catch (e) {
+      if (!dirty && only) setState('failed');
+      if (e.code !== 'too_big') { if (tries < 5) { clearTimeout(cloudTimer); cloudTimer = setTimeout(() => sync(rec, row, only, tries + 1), 4000 * (tries + 1)); } } else if (!warned) { warned = true; toast('Resim ve sesler yüzünden oyun, başka cihazlardan açılacak kadar küçük değil. Bu tarayıcıda kayıtlı; yedek için “Projeyi dosyaya kaydet”i kullan.', { time: 9000 }); }
+    }
+  };
   const save = async () => {
     clearTimeout(timer);
     if (!dirty) return;
@@ -80,12 +108,9 @@ OM.editor('files', function (OM) {
     const p = doc.p, row = info(p), rec = { id: p.id, time: row.time, project: JSON.parse(JSON.stringify(p)) };
     await ready;
     try { await store.put(rec, row); } catch (e) { console.warn('Kayıt:', e); setState('failed'); return; }
-    if (!dirty) setState(store.kind === 'ram' ? 'ram' : 'saved');
-    clearTimeout(cloudTimer);
-    cloudTimer = setTimeout(async () => {
-      const c = await cloud; if (!c) return;
-      try { await c.put(rec, row); if (!dirty) setState('cloud'); } catch (e) { if (e.code === 'too_big' && !warned) { warned = true; toast('Resim ve sesler yüzünden oyun, başka cihazlardan açılacak kadar küçük değil. Bu tarayıcıda kayıtlı; yedek için “Projeyi dosyaya kaydet”i kullan.', { time: 9000 }); } }
-    }, 2500);
+    const only = store.kind === 'ram';                  // tarayıcı saklamıyorsa tek yer buluttur; sonucu belli olana dek "kaydedildi" deme
+    if (!dirty) setState(!only ? 'saved' : inClaude ? 'saving' : 'ram');
+    clearTimeout(cloudTimer); cloudTimer = setTimeout(() => sync(rec, row, only, 0), 2500);
   };
   const touch = () => { dirty = true; if (state !== 'saving') setState('saving'); clearTimeout(timer); timer = setTimeout(() => { saving = save(); }, 700); };
   let quiet = false;                                    // yeni açılan proje değişmiş sayılmaz
@@ -98,20 +123,39 @@ OM.editor('files', function (OM) {
     const map = new Map();
     for (const r of await store.all().catch(() => [])) map.set(r.id, { ...r });
     const c = await soon(cloud, wait || 1), more = c ? await soon(c.all().catch(() => []), wait || 6000) : [];
-    for (const r of more || []) { const h = map.get(r.id); if (!h || r.time > h.time + 1500) map.set(r.id, { ...h, ...r, fromCloud: true }); }
+    for (const r of more || []) { if (gone.has(r.id)) continue; const h = map.get(r.id); if (!h || r.time > h.time + 1500) map.set(r.id, { ...h, ...r, fromCloud: true }); }
     return [...map.values()].sort((a, b) => b.time - a.time);
   };
   const load = async (row) => {
     await ready;
-    let rec = null;
-    if (row.fromCloud) { const c = await cloud; rec = c && (await c.get(row.id).catch(() => null)); }
-    rec = rec || (await store.get(row.id));
+    const near = await store.get(row.id).catch(() => null);
+    let far = null;
+    if (row.fromCloud) { const c = await cloud; far = c && (await c.get(row.id).catch(() => null)); }
+    if (far && near && near.time >= far.time) far = null;      // buluttan eski bir hal geldiyse yereldeki geçerlidir
+    const rec = far || near;
     if (!rec) throw new Error('Bu oyun artık kayıtlı değil.');
-    doc.open(OM.project.normalize(rec.project));
+    const p = OM.project.normalize(rec.project);
+    origin.set(p.id, rec.time || row.time || 0);
+    if (far) await store.put({ id: p.id, time: rec.time, project: p }, info(p, rec.time)).catch(() => {});
+    doc.open(p);
   };
-  const drop = async (id) => { await ready; await store.del(id).catch(() => {}); const c = await soon(cloud, 1); if (c) await c.del(id).catch(() => {}); };
+  /** Açılışta: oyunun başka cihazdaki daha yeni hali varsa ve burada henüz bir şey değişmediyse onu açar. */
+  const catchUp = async () => {
+    const id = doc.p.id, c = await cloud; if (!c) return;
+    const far = await c.get(id).catch(() => null), busy = document.documentElement.classList.contains('playing') || document.querySelector('dialog[open]');
+    if (!newer(far, id) || doc.p.id !== id || doc.canUndo || dirty || busy) return;      // değiştirildiyse guard() öbür hali saklar
+    await load({ id, fromCloud: true }); toast('Oyunun başka bir cihazda kaydettiğin daha yeni hali açıldı.', { time: 6000 });
+  };
+  const drop = async (id) => { gone.add(id); await ready; await store.del(id).catch(() => {}); cloud.then((c) => c && c.del(id)).catch(() => {}); };
   /** Açık oyunun yerine yenisini koyar; eskisi önce kaydedilir. */
   const start = async (project, o = {}) => { if (dirty) await save(); doc.open(project); if (o.save !== false) touch(); };
+
+  /* Aynı oyun iki sekmede açıksa son kaydeden ötekini ezer; söyle. */
+  if (typeof window !== 'undefined') try {
+    const line = new BroadcastChannel(NAME), warn = () => toast('Bu oyun başka bir sekmede de açık. Birbirini ezmesin diye birini kapat.', { kind: 'warn', time: 9000 });
+    line.onmessage = (e) => { if (!doc.p || !e.data || e.data.id !== doc.p.id) return; warn(); if (e.data.ask) line.postMessage({ id: doc.p.id }); };
+    doc.on('open', () => line.postMessage({ id: doc.p.id, ask: true }));
+  } catch { /* tarayıcı desteklemiyor */ }
 
   /* ================= dosya indirme ================= */
   const slug = (s) => s.toLocaleLowerCase('tr').replace(/[ıİ]/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'oyun';
@@ -252,7 +296,7 @@ ${engine}
   if (typeof window !== 'undefined') { window.addEventListener('pagehide', () => { if (dirty) save(); }); document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) save(); }); }
 
   return {
-    list, load, drop, start, save, get state() { return state; }, get inClaude() { return inClaude; }, onstate: (f) => { heard.push(f); f(state); }, get pending() { return saving; },
+    use, list, load, catchUp, drop, start, save, get state() { return state; }, get inClaude() { return inClaude; }, onstate: (f) => { heard.push(f); f(state); }, get pending() { return saving; },
     html, slim, slug, parse, exportGame, exportProject, openFile, pickImage, placeImage, pickSound, acceptDrops, readImage,
   };
 });

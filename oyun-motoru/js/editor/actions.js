@@ -11,20 +11,29 @@ OM.editor('actions', function (OM) {
   const audio = () => (player = player || new OM.audio.Audio());
 
   const told = new Set();       // her öğüt, açık projede bir kez verilir
-  doc.on('open', () => told.clear());
   const once = (key, fn) => { if (told.has(key)) return; told.add(key); fn(); };
-  const undoable = (text) => toast(text, { action: 'Geri al', fn: doc.undo });
+
+  /* Bazı bildirimler zamanla boşa düşer: "Geri al" yalnızca son işlem için doğrudur, öneri de
+     söylediği yapılınca gereksizdir. Böyleleri belge değişince kendiliğinden kalkar. */
+  let notes = [];
+  const note = (el, stale) => { notes.push([el, stale]); };
+  doc.on('change', () => { notes = notes.filter(([el, stale]) => { if (el.isConnected && stale()) el.remove(); return el.isConnected; }); });
+  doc.on('open', () => { for (const [el] of notes) el.remove(); notes = []; told.clear(); });
+  const undoable = (text) => note(toast(text, { action: 'Geri al', fn: doc.undo }), () => true);
+  const offer = (key, done, text, o) => once(key, () => note(toast(text, o), done));
 
   const hasLib = (lib) => doc.p.types.some((t) => t.lib === lib && doc.p.scenes.some((s) => s.items.some((i) => i.type === t.id)));
   const showsVar = (id) => { const v = doc.p.vars.find((x) => x.id === id); return !v || doc.scene.items.some((i) => { const t = doc.typeOf(i); return t.var === id || (t.kind === 'text' && String(i.text ?? t.text).toLocaleLowerCase('tr').includes(`{${v.name.toLocaleLowerCase('tr')}}`)); }); };
 
+  const used = (id) => doc.p.scenes.some((s) => s.items.some((i) => i.type === id)), lives = () => { const v = doc.p.vars.find((q) => q.id === 'can'); return v ? v.value : 3; };
+
   /** Yeni konan parçanın eksiğini söyler. */
   const advise = (type) => {
     const beh = (id) => type.behaviors.find((b) => b.id === id);
-    if (beh('lock') && beh('lock').p.key) { const key = doc.type(beh('lock').p.key); if (key && !doc.p.scenes.some((s) => s.items.some((i) => i.type === key.id))) return once('key', () => toast(`${type.name}, “${key.name}” ister. Onu da sahneye koyalım mı?`, { action: 'Koy', fn: () => OM.stage.add({ type: key.id }) })); }
+    if (beh('lock') && beh('lock').p.key) { const key = doc.type(beh('lock').p.key); if (key && !used(key.id)) return offer('key', () => used(key.id), `${type.name}, “${key.name}” ister. Onu da sahneye koyalım mı?`, { action: 'Koy', fn: () => OM.stage.add({ type: key.id }) }); }
     if (beh('teleport') && doc.scene.items.filter((i) => i.type === type.id).length === 1 && !beh('teleport').p.to) return once('portal', () => toast('Portal çiftle çalışır: bir tane daha bırak, giren ötekinden çıkar.'));
-    if (beh('collect') && beh('collect').p.var !== '' && !showsVar(beh('collect').p.var || 'puan')) return once('score', () => toast('Puanı ekranda göstermek ister misin?', { action: 'Göster', fn: () => OM.stage.add('@score') }));
-    if (beh('health') && type.role === 'oyuncu' && !showsVar('can')) return once('hearts', () => toast(`${type.name} 3 canla başlar. Kalpleri ekrana koyalım mı?`, { action: 'Koy', fn: () => OM.stage.add('@hearts') }));
+    if (beh('collect') && beh('collect').p.var !== '' && !showsVar(beh('collect').p.var || 'puan')) return offer('score', () => showsVar(beh('collect') ? beh('collect').p.var || 'puan' : 'puan'), 'Puanı ekranda göstermek ister misin?', { action: 'Göster', fn: () => OM.stage.add('@score') });
+    if (beh('health') && type.role === 'oyuncu' && !showsVar('can')) return offer('hearts', () => showsVar('can'), `${type.name} ${lives()} canla başlar. Kalpleri ekrana koyalım mı?`, { action: 'Koy', fn: () => OM.stage.add('@hearts') });
     if (beh('sling') === undefined && type.sprite === 'slingshot') return once('sling', () => toast('Fırlatmak için sapanın üstüne bir top koy ve ona “Çek ve fırlat” davranışını ver.'));
     if (beh('spawner') && !beh('spawner').p.type) return once('spawner', () => toast('Üreticinin ne çıkaracağını Özellikler’den seç.'));
     return undefined;
